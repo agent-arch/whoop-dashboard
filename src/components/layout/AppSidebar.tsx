@@ -10,11 +10,15 @@ import {
   Settings, 
   ChevronDown,
   Plus,
-  RefreshCw
+  RefreshCw,
+  Loader2
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useProfile } from '@/hooks/useProfile';
+import { useWhoopSync } from '@/hooks/useWhoopSync';
 import { cn } from '@/lib/utils';
+import { formatDistanceToNow } from 'date-fns';
+import { nl } from 'date-fns/locale';
 import {
   Collapsible,
   CollapsibleContent,
@@ -39,6 +43,7 @@ const metricItems = [
 export function AppSidebar() {
   const location = useLocation();
   const { data: profile } = useProfile();
+  const { sync, isSyncing, lastSyncResult } = useWhoopSync();
   const [metricsOpen, setMetricsOpen] = useState(true);
 
   const isActive = (url: string) => location.pathname === url;
@@ -147,10 +152,23 @@ export function AppSidebar() {
             <p className="text-sm font-medium text-white">Sync Data</p>
             <p className="text-2xs text-gray-400">Whoop Connected</p>
           </div>
-          <button className="w-10 h-10 border-2 border-dashed border-gray-500 rounded-xl flex items-center justify-center hover:border-gray-400 transition-colors">
-            <RefreshCw className="w-4 h-4 text-gray-400" />
+          <button 
+            onClick={() => sync()}
+            disabled={isSyncing}
+            className="w-10 h-10 border-2 border-dashed border-gray-500 rounded-xl flex items-center justify-center hover:border-gray-400 transition-colors disabled:opacity-50"
+          >
+            {isSyncing ? (
+              <Loader2 className="w-4 h-4 text-gray-400 animate-spin" />
+            ) : (
+              <RefreshCw className="w-4 h-4 text-gray-400" />
+            )}
           </button>
         </div>
+        {(lastSyncResult?.syncedAt || profile?.updated_at) && (
+          <p className="text-2xs text-gray-500">
+            Laatste update: {formatDistanceToNow(new Date(lastSyncResult?.syncedAt || profile?.updated_at || ''), { addSuffix: true, locale: nl })}
+          </p>
+        )}
       </div>
     </aside>
   );
