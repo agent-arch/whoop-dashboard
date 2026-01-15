@@ -255,6 +255,99 @@ export function useNutritionHistory(days: number = 7) {
   });
 }
 
+// Date-specific hooks
+export function useRecoveryForDate(date: Date) {
+  const { user } = useAuth();
+  const dateStr = format(date, 'yyyy-MM-dd');
+
+  return useQuery({
+    queryKey: ['recovery', 'date', dateStr, user?.id],
+    queryFn: async () => {
+      if (!user) return null;
+      
+      const { data, error } = await supabase
+        .from('daily_recovery')
+        .select('*')
+        .eq('user_id', user.id)
+        .eq('date', dateStr)
+        .maybeSingle();
+      
+      if (error) throw error;
+      return data as DailyRecovery | null;
+    },
+    enabled: !!user,
+  });
+}
+
+export function useSleepForDate(date: Date) {
+  const { user } = useAuth();
+  const dateStr = format(date, 'yyyy-MM-dd');
+
+  return useQuery({
+    queryKey: ['sleep', 'date', dateStr, user?.id],
+    queryFn: async () => {
+      if (!user) return null;
+      
+      const { data, error } = await supabase
+        .from('daily_sleep')
+        .select('*')
+        .eq('user_id', user.id)
+        .eq('date', dateStr)
+        .maybeSingle();
+      
+      if (error) throw error;
+      return data as DailySleep | null;
+    },
+    enabled: !!user,
+  });
+}
+
+export function useStrainForDate(date: Date) {
+  const { user } = useAuth();
+  const dateStr = format(date, 'yyyy-MM-dd');
+
+  return useQuery({
+    queryKey: ['strain', 'date', dateStr, user?.id],
+    queryFn: async () => {
+      if (!user) return null;
+      
+      const { data, error } = await supabase
+        .from('daily_strain')
+        .select('*')
+        .eq('user_id', user.id)
+        .eq('date', dateStr)
+        .maybeSingle();
+      
+      if (error) throw error;
+      return data as DailyStrain | null;
+    },
+    enabled: !!user,
+  });
+}
+
+export function useWorkoutsForDate(date: Date) {
+  const { user } = useAuth();
+  const dateStr = format(date, 'yyyy-MM-dd');
+
+  return useQuery({
+    queryKey: ['workouts', 'date', dateStr, user?.id],
+    queryFn: async () => {
+      if (!user) return [];
+      
+      const { data, error } = await supabase
+        .from('workouts')
+        .select('*')
+        .eq('user_id', user.id)
+        .eq('date', dateStr)
+        .order('created_at', { ascending: false });
+      
+      if (error) throw error;
+      return data as Workout[];
+    },
+    enabled: !!user,
+  });
+}
+
 // Workouts hooks
 export function useRecentWorkouts(limit: number = 10) {
   const { user } = useAuth();
