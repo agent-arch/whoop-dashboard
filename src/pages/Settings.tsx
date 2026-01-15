@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
-import { User, Scale, Ruler, Heart, Link2, Check, AlertCircle, RefreshCw, Loader2 } from 'lucide-react';
-import { format, formatDistanceToNow } from 'date-fns';
+import { User, Scale, Ruler, Heart, Link2, Check, AlertCircle, RefreshCw, Loader2, Download, CheckCircle2, XCircle } from 'lucide-react';
+import { formatDistanceToNow } from 'date-fns';
 import { nl } from 'date-fns/locale';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useProfile, useUpdateProfile } from '@/hooks/useProfile';
 import { useWhoopSync } from '@/hooks/useWhoopSync';
 import { toast } from 'sonner';
@@ -15,7 +16,17 @@ import { toast } from 'sonner';
 export default function Settings() {
   const { data: profile, isLoading } = useProfile();
   const updateProfile = useUpdateProfile();
-  const { sync, isSyncing, lastSyncResult } = useWhoopSync();
+  const { 
+    sync, 
+    isSyncing, 
+    lastSyncResult, 
+    bulkSync, 
+    isBulkSyncing, 
+    bulkSyncResult,
+    checkToken,
+    isCheckingToken,
+    tokenStatus,
+  } = useWhoopSync();
 
   const [formData, setFormData] = useState({
     full_name: '',
@@ -23,6 +34,9 @@ export default function Settings() {
     weight_kg: '',
     max_heart_rate: '',
   });
+
+  const [importDays, setImportDays] = useState('30');
+  const [hasCheckedToken, setHasCheckedToken] = useState(false);
 
   useEffect(() => {
     if (profile) {
@@ -34,6 +48,13 @@ export default function Settings() {
       });
     }
   }, [profile]);
+
+  // Check token on mount
+  useEffect(() => {
+    if (!hasCheckedToken) {
+      checkToken().then(() => setHasCheckedToken(true)).catch(() => setHasCheckedToken(true));
+    }
+  }, [checkToken, hasCheckedToken]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -52,6 +73,10 @@ export default function Settings() {
     }
   };
 
+  const handleBulkImport = () => {
+    bulkSync(parseInt(importDays));
+  };
+
   if (isLoading) {
     return (
       <DashboardLayout>
@@ -64,6 +89,9 @@ export default function Settings() {
       </DashboardLayout>
     );
   }
+
+  const isTokenValid = tokenStatus?.valid;
+  const isTokenExpired = tokenStatus?.expired;
 
   return (
     <DashboardLayout>
@@ -178,6 +206,7 @@ export default function Settings() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
+            {/* Whoop Connection Status */}
             <div className="flex items-center justify-between p-4 bg-muted rounded-xl">
               <div className="flex items-center gap-4">
                 <div className="w-12 h-12 bg-foreground rounded-xl flex items-center justify-center">
@@ -189,7 +218,22 @@ export default function Settings() {
                 </div>
               </div>
               <div className="flex items-center gap-3">
-                {lastSyncResult?.errors?.length ? (
+                {isCheckingToken ? (
+                  <Badge variant="outline" className="flex items-center gap-1">
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                    Controleren...
+                  </Badge>
+                ) : isTokenValid ? (
+                  <Badge className="bg-fitness-recovery/20 text-fitness-recovery flex items-center gap-1">
+                    <CheckCircle2 className="w-3 h-3" />
+                    Actief
+                  </Badge>
+                ) : isTokenExpired ? (
+                  <Badge variant="destructive" className="flex items-center gap-1">
+                    <XCircle className="w-3 h-3" />
+                    Token Verlopen
+                  </Badge>
+                ) : lastSyncResult?.errors?.length ? (
                   <Badge variant="destructive" className="flex items-center gap-1">
                     <AlertCircle className="w-3 h-3" />
                     Fout
@@ -204,7 +248,7 @@ export default function Settings() {
                   variant="outline"
                   size="sm"
                   onClick={() => sync()}
-                  disabled={isSyncing}
+                  disabled={isSyncing || !isTokenValid}
                   className="rounded-xl"
                 >
                   {isSyncing ? (
@@ -215,6 +259,93 @@ export default function Settings() {
                 </Button>
               </div>
             </div>
+
+            {/* Token Status Warning */}
+            {isTokenExpired && (
+              <div className="flex items-start gap-2 p-3 bg-destructive/10 rounded-xl text-sm">
+                <AlertCircle className="w-4 h-4 text-destructive mt-0.5" />
+                <div>
+                  <p className="font-medium text-destructive">Token Verlopen</p>
+                  <p className="text-muted-foreground">
+                    Je Whoop token is verlopen. Ga naar{' '}
+                    <a 
+                      href="https://whoop-mcp-vercel.vercel.app" 
+                      target="_blank" 
+                      rel="noopener noreferrer"
+                      className="underline text-primary"
+                    >
+                      whoop-mcp-vercel.vercel.app
+                    </a>
+                    {' '}om een nieuwe token te krijgen.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* Bulk Import Section */}
+            <div className="p-4 bg-muted/50 rounded-xl space-y-4">
+              <div className="flex items-center gap-2">
+                <Download className="w-4 h-4 text-muted-foreground" />
+                <span className="font-medium text-foreground">Historische Data Importeren</span>
+              </div>
+              <p className="text-sm text-muted-foreground">
+                Importeer alle Whoop data van de afgelopen dagen. Dit haalt recovery, slaap, strain en workouts op en update je profiel.
+              </p>
+              <div className="flex items-center gap-3">
+                <Select value={importDays} onValueChange={setImportDays}>
+                  <SelectTrigger className="w-32 rounded-xl">
+                    <SelectValue placeholder="Dagen" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="7">7 dagen</SelectItem>
+                    <SelectItem value="14">14 dagen</SelectItem>
+                    <SelectItem value="30">30 dagen</SelectItem>
+                    <SelectItem value="60">60 dagen</SelectItem>
+                    <SelectItem value="90">90 dagen</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Button
+                  onClick={handleBulkImport}
+                  disabled={isBulkSyncing || !isTokenValid}
+                  className="rounded-xl flex items-center gap-2"
+                >
+                  {isBulkSyncing ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Importeren...
+                    </>
+                  ) : (
+                    <>
+                      <Download className="w-4 h-4" />
+                      Importeer Data
+                    </>
+                  )}
+                </Button>
+              </div>
+
+              {/* Bulk Sync Result */}
+              {bulkSyncResult && (
+                <div className={`flex items-start gap-2 p-3 rounded-lg text-sm ${
+                  bulkSyncResult.success ? 'bg-fitness-recovery/10' : 'bg-destructive/10'
+                }`}>
+                  {bulkSyncResult.success ? (
+                    <CheckCircle2 className="w-4 h-4 text-fitness-recovery mt-0.5" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 text-destructive mt-0.5" />
+                  )}
+                  <div>
+                    <p className={`font-medium ${bulkSyncResult.success ? 'text-fitness-recovery' : 'text-destructive'}`}>
+                      {bulkSyncResult.success ? 'Import Succesvol' : 'Import Deels Mislukt'}
+                    </p>
+                    {bulkSyncResult.totalSaved && (
+                      <p className="text-muted-foreground">
+                        {bulkSyncResult.totalSaved.recovery} recovery, {bulkSyncResult.totalSaved.sleep} slaap, {bulkSyncResult.totalSaved.strain} strain, {bulkSyncResult.totalSaved.workouts} workouts
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
             
             {/* Sync Status */}
             <div className="p-4 bg-muted/50 rounded-xl space-y-2">
@@ -223,7 +354,9 @@ export default function Settings() {
                 <span className="text-foreground font-medium">
                   {lastSyncResult?.syncedAt 
                     ? formatDistanceToNow(new Date(lastSyncResult.syncedAt), { addSuffix: true, locale: nl })
-                    : 'Onbekend'}
+                    : bulkSyncResult?.syncedAt
+                      ? formatDistanceToNow(new Date(bulkSyncResult.syncedAt), { addSuffix: true, locale: nl })
+                      : 'Nog niet gesynchroniseerd'}
                 </span>
               </div>
               {lastSyncResult?.errors?.length ? (
@@ -238,7 +371,7 @@ export default function Settings() {
             </div>
 
             <p className="text-xs text-muted-foreground">
-              Als je token is verlopen, neem dan contact op met de ontwikkelaar om een nieuwe token te krijgen.
+              Problemen met synchroniseren? Controleer of je Whoop token nog geldig is.
             </p>
           </CardContent>
         </Card>

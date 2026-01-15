@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useLocation, Link } from 'react-router-dom';
 import { 
   Activity, 
@@ -11,9 +11,10 @@ import {
   ChevronDown,
   Plus,
   RefreshCw,
-  Loader2
+  Loader2,
+  CheckCircle2,
+  XCircle
 } from 'lucide-react';
-import { useAuth } from '@/hooks/useAuth';
 import { useProfile } from '@/hooks/useProfile';
 import { useWhoopSync } from '@/hooks/useWhoopSync';
 import { cn } from '@/lib/utils';
@@ -43,10 +44,18 @@ const metricItems = [
 export function AppSidebar() {
   const location = useLocation();
   const { data: profile } = useProfile();
-  const { sync, isSyncing, lastSyncResult } = useWhoopSync();
+  const { sync, isSyncing, lastSyncResult, checkToken, tokenStatus } = useWhoopSync();
   const [metricsOpen, setMetricsOpen] = useState(true);
+  const [hasCheckedToken, setHasCheckedToken] = useState(false);
 
   const isActive = (url: string) => location.pathname === url;
+
+  // Check token on mount
+  useEffect(() => {
+    if (!hasCheckedToken) {
+      checkToken().then(() => setHasCheckedToken(true)).catch(() => setHasCheckedToken(true));
+    }
+  }, [checkToken, hasCheckedToken]);
 
   // Get initials from profile name
   const getInitials = (name: string) => {
@@ -57,6 +66,9 @@ export function AppSidebar() {
       .toUpperCase()
       .slice(0, 2);
   };
+
+  const isTokenValid = tokenStatus?.valid;
+  const isTokenExpired = tokenStatus?.expired;
 
   return (
     <aside className="w-[200px] min-h-screen bg-muted flex flex-col p-4">
@@ -149,13 +161,22 @@ export function AppSidebar() {
       <div className="bg-secondary rounded-2xl p-4 mt-4">
         <div className="flex items-center justify-between mb-2">
           <div>
-            <p className="text-sm font-medium text-white">Sync Data</p>
-            <p className="text-2xs text-gray-400">Whoop Connected</p>
+            <div className="flex items-center gap-2">
+              <p className="text-sm font-medium text-white">Sync Data</p>
+              {isTokenValid ? (
+                <CheckCircle2 className="w-3 h-3 text-fitness-recovery" />
+              ) : isTokenExpired ? (
+                <XCircle className="w-3 h-3 text-destructive" />
+              ) : null}
+            </div>
+            <p className="text-2xs text-gray-400">
+              {isTokenExpired ? 'Token Verlopen' : 'Whoop Connected'}
+            </p>
           </div>
           <button 
             onClick={() => sync()}
-            disabled={isSyncing}
-            className="w-10 h-10 border-2 border-dashed border-gray-500 rounded-xl flex items-center justify-center hover:border-gray-400 transition-colors disabled:opacity-50"
+            disabled={isSyncing || !isTokenValid}
+            className="w-10 h-10 border-2 border-dashed border-gray-500 rounded-xl flex items-center justify-center hover:border-gray-400 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {isSyncing ? (
               <Loader2 className="w-4 h-4 text-gray-400 animate-spin" />
@@ -166,8 +187,16 @@ export function AppSidebar() {
         </div>
         {(lastSyncResult?.syncedAt || profile?.updated_at) && (
           <p className="text-2xs text-gray-500">
-            Laatste update: {formatDistanceToNow(new Date(lastSyncResult?.syncedAt || profile?.updated_at || ''), { addSuffix: true, locale: nl })}
+            Laatste sync: {formatDistanceToNow(new Date(lastSyncResult?.syncedAt || profile?.updated_at || ''), { addSuffix: true, locale: nl })}
           </p>
+        )}
+        {isTokenExpired && (
+          <Link 
+            to="/settings" 
+            className="text-2xs text-primary hover:underline mt-1 block"
+          >
+            → Ga naar instellingen
+          </Link>
         )}
       </div>
     </aside>
