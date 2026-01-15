@@ -1,1 +1,4 @@
 project_id = "xhlrfjanqlrtatrrjhwb"
+
+[functions.sync-whoop]
+verify_jwt = false
