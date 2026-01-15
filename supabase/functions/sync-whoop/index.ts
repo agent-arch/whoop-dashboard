@@ -88,6 +88,92 @@ async function listTools() {
   return mcpRequest('tools/list');
 }
 
+// Map Whoop sport IDs to readable names
+function mapSportIdToName(sportId: number | undefined): string {
+  const sportMap: Record<number, string> = {
+    [-1]: 'Activity',
+    0: 'Running',
+    1: 'Cycling',
+    2: 'Weightlifting',
+    3: 'Bootcamp',
+    4: 'Hiking',
+    5: 'Swimming',
+    6: 'Triathlon',
+    7: 'Stretching',
+    8: 'Yoga',
+    9: 'Rowing',
+    10: 'HIIT',
+    11: 'Pilates',
+    12: 'Meditation',
+    13: 'Dance',
+    14: 'Boxing',
+    15: 'Martial Arts',
+    16: 'Kickboxing',
+    17: 'Golf',
+    18: 'Tennis',
+    19: 'Padel',
+    20: 'Basketball',
+    21: 'Soccer',
+    22: 'Football',
+    23: 'Hockey',
+    24: 'Baseball',
+    25: 'Volleyball',
+    26: 'CrossFit',
+    27: 'Spin',
+    28: 'Skiing',
+    29: 'Snowboarding',
+    30: 'Surfing',
+    31: 'Climbing',
+    32: 'Elliptical',
+    33: 'Walking',
+    34: 'Stairmaster',
+    35: 'Jump Rope',
+    36: 'Calisthenics',
+    37: 'Functional Fitness',
+    38: 'Circus Arts',
+    39: 'Water Sports',
+    40: 'Motorsports',
+    41: 'Horseback Riding',
+    42: 'Sailing',
+    43: 'Skateboarding',
+    44: 'Squash',
+    45: 'Badminton',
+    46: 'Table Tennis',
+    47: 'Cricket',
+    48: 'Rugby',
+    49: 'Lacrosse',
+    50: 'Handball',
+    51: 'Softball',
+    52: 'Fencing',
+    53: 'Wrestling',
+    54: 'Gymnastics',
+    55: 'Ice Skating',
+    56: 'Roller Skating',
+    57: 'Diving',
+    58: 'Kayaking',
+    59: 'Paddleboarding',
+    60: 'Jogging',
+    61: 'Sprinting',
+    62: 'Trail Running',
+    63: 'Mountain Biking',
+    64: 'Track Cycling',
+    65: 'Powerlifting',
+    66: 'Olympic Lifting',
+    67: 'Bodybuilding',
+    68: 'TRX',
+    69: 'Barre',
+    70: 'Hot Yoga',
+    71: 'Restorative Yoga',
+    72: 'Vinyasa',
+    73: 'Ashtanga',
+    82: 'Activity',
+    84: 'Running',
+    96: 'Weightlifting',
+  };
+  
+  return sportMap[sportId ?? -1] || 'Activity';
+}
+
 // Parse tool response content
 function parseToolContent(result: unknown): unknown {
   if (!result) return null;
@@ -299,6 +385,82 @@ serve(async (req) => {
         const errorMsg = e instanceof Error ? e.message : String(e);
         console.error('Error fetching strain:', e);
         errors.push(`Strain: ${errorMsg}`);
+      }
+
+      // Fetch workouts using whoop_get_workouts
+      try {
+        console.log('Fetching workouts...');
+        // Get workouts from the last 7 days
+        const sevenDaysAgo = new Date();
+        sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+        const startDate = sevenDaysAgo.toISOString().split('T')[0];
+        
+        const workoutsResult = await callTool('whoop_get_workouts', { 
+          limit: 20,
+          start_date: startDate,
+          end_date: today,
+        });
+        console.log('Workouts result:', JSON.stringify(workoutsResult).slice(0, 1500));
+        
+        const workoutsData = parseToolContent(workoutsResult);
+        results.workouts = workoutsData;
+        
+        if (workoutsData && Array.isArray(workoutsData)) {
+          let savedCount = 0;
+          
+          for (const workout of workoutsData) {
+            const w = workout as Record<string, unknown>;
+            const score = w.score as Record<string, unknown> | undefined;
+            
+            // Extract workout date from start time
+            const startTime = w.start as string | undefined;
+            const workoutDate = startTime ? startTime.split('T')[0] : today;
+            
+            // Get sport name - Whoop uses sport_id, we need to map it
+            const sportId = w.sport_id as number | undefined;
+            const sportName = mapSportIdToName(sportId);
+            
+            // Calculate duration in minutes from start/end times
+            let durationMinutes: number | null = null;
+            if (w.start && w.end) {
+              const startMs = new Date(w.start as string).getTime();
+              const endMs = new Date(w.end as string).getTime();
+              durationMinutes = Math.round((endMs - startMs) / 60000);
+            }
+            
+            // Convert kilojoules to calories
+            const kjToKcal = (kj: unknown) => kj ? Math.round(Number(kj) * 0.239) : null;
+            
+            const { error: insertError } = await supabase
+              .from('workouts')
+              .upsert({
+                id: w.id as string, // Use Whoop's workout ID to prevent duplicates
+                user_id: user.id,
+                date: workoutDate,
+                workout_type: sportName,
+                strain_score: score?.strain ? Number(score.strain) : null,
+                calories: kjToKcal(score?.kilojoule),
+                duration_minutes: durationMinutes,
+                avg_heart_rate: score?.average_heart_rate ? Math.round(Number(score.average_heart_rate)) : null,
+                max_heart_rate: score?.max_heart_rate ? Math.round(Number(score.max_heart_rate)) : null,
+              }, { 
+                onConflict: 'id',
+                ignoreDuplicates: false,
+              });
+            
+            if (insertError) {
+              console.error('Error saving workout:', insertError);
+            } else {
+              savedCount++;
+            }
+          }
+          
+          console.log(`Saved ${savedCount} workouts`);
+        }
+      } catch (e: unknown) {
+        const errorMsg = e instanceof Error ? e.message : String(e);
+        console.error('Error fetching workouts:', e);
+        errors.push(`Workouts: ${errorMsg}`);
       }
 
       // Also sync body measurements to profile
