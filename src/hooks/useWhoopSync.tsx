@@ -27,6 +27,7 @@ interface TokenCheckResult {
 export function useWhoopSync() {
   const [isSyncing, setIsSyncing] = useState(false);
   const [isBulkSyncing, setIsBulkSyncing] = useState(false);
+  const [isFullImporting, setIsFullImporting] = useState(false);
   const [isCheckingToken, setIsCheckingToken] = useState(false);
   const queryClient = useQueryClient();
 
@@ -124,8 +125,6 @@ export function useWhoopSync() {
       setIsBulkSyncing(false);
     },
   });
-
-  const [isFullImporting, setIsFullImporting] = useState(false);
 
   const fullImportMutation = useMutation({
     mutationFn: async (startDate: string): Promise<SyncResult> => {
