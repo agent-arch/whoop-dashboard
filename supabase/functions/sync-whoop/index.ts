@@ -399,24 +399,26 @@ serve(async (req) => {
                 recordDate = (slp.end as string).split('T')[0];
               }
               
-              if (score) {
-                const msToHours = (ms: unknown) => ms ? Number(ms) / 3600000 : null;
-                
-                const { error: insertError } = await supabase
-                  .from('daily_sleep')
-                  .upsert({
-                    user_id: user.id,
-                    date: recordDate,
-                    total_hours: msToHours(score.total_in_bed_time_milli || score.total_sleep_time_milli),
-                    deep_sleep_hours: msToHours(score.slow_wave_sleep_time_milli),
-                    rem_sleep_hours: msToHours(score.rem_sleep_time_milli),
-                    light_sleep_hours: msToHours(score.light_sleep_time_milli),
-                    awake_hours: msToHours(score.awake_time_milli),
-                    performance_percentage: score.sleep_performance_percentage ? Math.round(Number(score.sleep_performance_percentage)) : null,
-                    efficiency_percentage: score.sleep_efficiency_percentage ? Math.round(Number(score.sleep_efficiency_percentage)) : null,
-                    consistency_percentage: score.sleep_consistency_percentage ? Math.round(Number(score.sleep_consistency_percentage)) : null,
-                    respiratory_rate: score.respiratory_rate ? Number(score.respiratory_rate) : null,
-                  }, { onConflict: 'user_id,date' });
+            if (score) {
+              const msToHours = (ms: unknown) => ms ? Number(ms) / 3600000 : null;
+              // Sleep data is nested in score.stage_summary
+              const stageSummary = score.stage_summary as Record<string, unknown> | undefined;
+              
+              const { error: insertError } = await supabase
+                .from('daily_sleep')
+                .upsert({
+                  user_id: user.id,
+                  date: recordDate,
+                  total_hours: msToHours(stageSummary?.total_in_bed_time_milli),
+                  deep_sleep_hours: msToHours(stageSummary?.total_slow_wave_sleep_time_milli),
+                  rem_sleep_hours: msToHours(stageSummary?.total_rem_sleep_time_milli),
+                  light_sleep_hours: msToHours(stageSummary?.total_light_sleep_time_milli),
+                  awake_hours: msToHours(stageSummary?.total_awake_time_milli),
+                  performance_percentage: score.sleep_performance_percentage ? Math.round(Number(score.sleep_performance_percentage)) : null,
+                  efficiency_percentage: score.sleep_efficiency_percentage ? Math.round(Number(score.sleep_efficiency_percentage)) : null,
+                  consistency_percentage: score.sleep_consistency_percentage ? Math.round(Number(score.sleep_consistency_percentage)) : null,
+                  respiratory_rate: score.respiratory_rate ? Number(score.respiratory_rate) : null,
+                }, { onConflict: 'user_id,date' });
                 
                 if (!insertError) totalSaved.sleep++;
               }
@@ -660,17 +662,19 @@ serve(async (req) => {
             
             if (score) {
               const msToHours = (ms: unknown) => ms ? Number(ms) / 3600000 : null;
+              // Sleep data is nested in score.stage_summary
+              const stageSummary = score.stage_summary as Record<string, unknown> | undefined;
               
               const { error: insertError } = await supabase
                 .from('daily_sleep')
                 .upsert({
                   user_id: user.id,
                   date: recordDate,
-                  total_hours: msToHours(score.total_in_bed_time_milli || score.total_sleep_time_milli),
-                  deep_sleep_hours: msToHours(score.slow_wave_sleep_time_milli),
-                  rem_sleep_hours: msToHours(score.rem_sleep_time_milli),
-                  light_sleep_hours: msToHours(score.light_sleep_time_milli),
-                  awake_hours: msToHours(score.awake_time_milli),
+                  total_hours: msToHours(stageSummary?.total_in_bed_time_milli),
+                  deep_sleep_hours: msToHours(stageSummary?.total_slow_wave_sleep_time_milli),
+                  rem_sleep_hours: msToHours(stageSummary?.total_rem_sleep_time_milli),
+                  light_sleep_hours: msToHours(stageSummary?.total_light_sleep_time_milli),
+                  awake_hours: msToHours(stageSummary?.total_awake_time_milli),
                   performance_percentage: score.sleep_performance_percentage ? Math.round(Number(score.sleep_performance_percentage)) : null,
                   efficiency_percentage: score.sleep_efficiency_percentage ? Math.round(Number(score.sleep_efficiency_percentage)) : null,
                   consistency_percentage: score.sleep_consistency_percentage ? Math.round(Number(score.sleep_consistency_percentage)) : null,
@@ -904,19 +908,20 @@ serve(async (req) => {
           const score = latest.score as Record<string, unknown> | undefined;
           
           if (score) {
-            // Whoop returns durations in milliseconds
+            // Whoop returns durations in milliseconds, nested in stage_summary
             const msToHours = (ms: unknown) => ms ? Number(ms) / 3600000 : null;
+            const stageSummary = score.stage_summary as Record<string, unknown> | undefined;
             
             const { error: insertError } = await supabase
               .from('daily_sleep')
               .upsert({
                 user_id: user.id,
                 date: today,
-                total_hours: msToHours(score.total_in_bed_time_milli || score.total_sleep_time_milli),
-                deep_sleep_hours: msToHours(score.slow_wave_sleep_time_milli),
-                rem_sleep_hours: msToHours(score.rem_sleep_time_milli),
-                light_sleep_hours: msToHours(score.light_sleep_time_milli),
-                awake_hours: msToHours(score.awake_time_milli),
+                total_hours: msToHours(stageSummary?.total_in_bed_time_milli),
+                deep_sleep_hours: msToHours(stageSummary?.total_slow_wave_sleep_time_milli),
+                rem_sleep_hours: msToHours(stageSummary?.total_rem_sleep_time_milli),
+                light_sleep_hours: msToHours(stageSummary?.total_light_sleep_time_milli),
+                awake_hours: msToHours(stageSummary?.total_awake_time_milli),
                 performance_percentage: score.sleep_performance_percentage ? Math.round(Number(score.sleep_performance_percentage)) : null,
                 efficiency_percentage: score.sleep_efficiency_percentage ? Math.round(Number(score.sleep_efficiency_percentage)) : null,
                 consistency_percentage: score.sleep_consistency_percentage ? Math.round(Number(score.sleep_consistency_percentage)) : null,

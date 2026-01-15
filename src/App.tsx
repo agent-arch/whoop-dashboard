@@ -8,6 +8,7 @@ import Index from "./pages/Index";
 import Auth from "./pages/Auth";
 import Recovery from "./pages/Recovery";
 import Sleep from "./pages/Sleep";
+import Strain from "./pages/Strain";
 import Workouts from "./pages/Workouts";
 import Nutrition from "./pages/Nutrition";
 import Settings from "./pages/Settings";
@@ -27,6 +28,7 @@ const App = () => (
             <Route path="/auth" element={<Auth />} />
             <Route path="/recovery" element={<Recovery />} />
             <Route path="/sleep" element={<Sleep />} />
+            <Route path="/strain" element={<Strain />} />
             <Route path="/workouts" element={<Workouts />} />
             <Route path="/nutrition" element={<Nutrition />} />
             <Route path="/settings" element={<Settings />} />

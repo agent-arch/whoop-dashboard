@@ -3,11 +3,12 @@ import { Plus, Heart, Moon, Database } from 'lucide-react';
 import { format } from 'date-fns';
 import { nl } from 'date-fns/locale';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
-import { Header } from '@/components/layout/Header';
 import { MetricCard } from '@/components/dashboard/MetricCard';
 import { HealthScoreChart } from '@/components/dashboard/HealthScoreChart';
 import { LastActivityCard } from '@/components/dashboard/LastActivityCard';
 import { ProgressCard } from '@/components/dashboard/ProgressCard';
+import { WeeklySummary } from '@/components/dashboard/WeeklySummary';
+import { CorrelationWidget } from '@/components/dashboard/CorrelationWidget';
 import { DatePicker } from '@/components/ui/date-picker';
 import { EmptyState } from '@/components/dashboard/EmptyState';
 import { Card, CardContent } from '@/components/ui/card';
@@ -104,7 +105,7 @@ export default function Index() {
 
       {/* Bottom Grid */}
       {hasAnyData && (
-        <div className="grid grid-cols-2 gap-6">
+        <div className="grid grid-cols-2 gap-6 mb-6">
           <HealthScoreChart 
             recoveryScore={recoveryScore ?? 0}
             sleepScore={sleepPerformance ?? 0}
@@ -113,6 +114,12 @@ export default function Index() {
           <LastActivityCard workouts={workouts} />
         </div>
       )}
+
+      {/* Weekly Summary & Insights */}
+      <div className="grid grid-cols-2 gap-6">
+        <WeeklySummary />
+        <CorrelationWidget />
+      </div>
     </DashboardLayout>
   );
 }
