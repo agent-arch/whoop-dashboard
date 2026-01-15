@@ -185,7 +185,12 @@ function parseToolContent(result: unknown): unknown {
     const content = res.content[0] as Record<string, unknown> | undefined;
     if (content && typeof content.text === 'string') {
       try {
-        return JSON.parse(content.text);
+        const parsed = JSON.parse(content.text);
+        // Handle Whoop API response wrapper - extract records array if present
+        if (parsed && typeof parsed === 'object' && 'records' in parsed && Array.isArray(parsed.records)) {
+          return parsed.records;
+        }
+        return parsed;
       } catch {
         return content.text;
       }
@@ -202,6 +207,38 @@ function getDateRange(days: number): { startDate: string; endDate: string } {
   startDateObj.setDate(startDateObj.getDate() - days);
   const startDate = startDateObj.toISOString().split('T')[0];
   return { startDate, endDate };
+}
+
+// Helper to get date range from a specific start date
+function getDateRangeFromStart(startDateStr: string): { startDate: string; endDate: string } {
+  const endDate = new Date().toISOString().split('T')[0];
+  return { startDate: startDateStr, endDate };
+}
+
+// Helper to chunk date range into smaller periods
+function chunkDateRange(startDate: string, endDate: string, chunkDays: number): Array<{ start: string; end: string }> {
+  const chunks: Array<{ start: string; end: string }> = [];
+  const endDateObj = new Date(endDate);
+  let currentStart = new Date(startDate);
+  
+  while (currentStart < endDateObj) {
+    const chunkEnd = new Date(currentStart);
+    chunkEnd.setDate(chunkEnd.getDate() + chunkDays - 1);
+    
+    if (chunkEnd > endDateObj) {
+      chunkEnd.setTime(endDateObj.getTime());
+    }
+    
+    chunks.push({
+      start: currentStart.toISOString().split('T')[0],
+      end: chunkEnd.toISOString().split('T')[0],
+    });
+    
+    currentStart = new Date(chunkEnd);
+    currentStart.setDate(currentStart.getDate() + 1);
+  }
+  
+  return chunks;
 }
 
 serve(async (req) => {
@@ -276,6 +313,263 @@ serve(async (req) => {
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         });
       }
+    }
+
+    // Full import from a specific start date (fetches in chunks)
+    if (action === 'full-import') {
+      const startDateInput = body.start_date || '2025-01-01';
+      const { startDate, endDate } = getDateRangeFromStart(startDateInput);
+      const chunks = chunkDateRange(startDate, endDate, 30); // 30-day chunks
+      
+      console.log(`Full import from ${startDate} to ${endDate} in ${chunks.length} chunks`);
+      
+      const results: Record<string, unknown> = {};
+      const errors: string[] = [];
+      let totalSaved = { recovery: 0, sleep: 0, strain: 0, workouts: 0 };
+
+      for (let i = 0; i < chunks.length; i++) {
+        const chunk = chunks[i];
+        console.log(`Processing chunk ${i + 1}/${chunks.length}: ${chunk.start} to ${chunk.end}`);
+
+        // Fetch and save recovery data for this chunk
+        try {
+          const recoveryResult = await callTool('whoop_get_recovery', { 
+            limit: 25,
+            start_date: chunk.start,
+            end_date: chunk.end,
+          });
+          
+          const recoveryData = parseToolContent(recoveryResult);
+          
+          if (recoveryData && Array.isArray(recoveryData)) {
+            for (const item of recoveryData) {
+              const rec = item as Record<string, unknown>;
+              const score = rec.score as Record<string, unknown> | undefined;
+              
+              let recordDate = chunk.start;
+              const cycle = rec.cycle as Record<string, unknown> | undefined;
+              if (cycle?.start) {
+                recordDate = (cycle.start as string).split('T')[0];
+              } else if (rec.created_at) {
+                recordDate = (rec.created_at as string).split('T')[0];
+              }
+              
+              if (score) {
+                const { error: insertError } = await supabase
+                  .from('daily_recovery')
+                  .upsert({
+                    user_id: user.id,
+                    date: recordDate,
+                    recovery_score: Math.round(Number(score.recovery_score) || 0),
+                    hrv_ms: score.hrv_rmssd_milli ? Number(score.hrv_rmssd_milli) : null,
+                    resting_hr: score.resting_heart_rate ? Math.round(Number(score.resting_heart_rate)) : null,
+                    spo2_percentage: score.spo2_percentage ? Number(score.spo2_percentage) : null,
+                    skin_temp_celsius: score.skin_temp_celsius ? Number(score.skin_temp_celsius) : null,
+                  }, { onConflict: 'user_id,date' });
+                
+                if (!insertError) totalSaved.recovery++;
+              }
+            }
+          }
+        } catch (e: unknown) {
+          const errorMsg = e instanceof Error ? e.message : String(e);
+          console.error(`Error fetching recovery for chunk ${i + 1}:`, e);
+          errors.push(`Recovery chunk ${i + 1}: ${errorMsg}`);
+        }
+
+        // Fetch and save sleep data for this chunk
+        try {
+          const sleepResult = await callTool('whoop_get_sleep', { 
+            limit: 25,
+            start_date: chunk.start,
+            end_date: chunk.end,
+          });
+          
+          const sleepData = parseToolContent(sleepResult);
+          
+          if (sleepData && Array.isArray(sleepData)) {
+            for (const item of sleepData) {
+              const slp = item as Record<string, unknown>;
+              const score = slp.score as Record<string, unknown> | undefined;
+              
+              let recordDate = chunk.start;
+              if (slp.start) {
+                recordDate = (slp.start as string).split('T')[0];
+              } else if (slp.end) {
+                recordDate = (slp.end as string).split('T')[0];
+              }
+              
+              if (score) {
+                const msToHours = (ms: unknown) => ms ? Number(ms) / 3600000 : null;
+                
+                const { error: insertError } = await supabase
+                  .from('daily_sleep')
+                  .upsert({
+                    user_id: user.id,
+                    date: recordDate,
+                    total_hours: msToHours(score.total_in_bed_time_milli || score.total_sleep_time_milli),
+                    deep_sleep_hours: msToHours(score.slow_wave_sleep_time_milli),
+                    rem_sleep_hours: msToHours(score.rem_sleep_time_milli),
+                    light_sleep_hours: msToHours(score.light_sleep_time_milli),
+                    awake_hours: msToHours(score.awake_time_milli),
+                    performance_percentage: score.sleep_performance_percentage ? Math.round(Number(score.sleep_performance_percentage)) : null,
+                    efficiency_percentage: score.sleep_efficiency_percentage ? Math.round(Number(score.sleep_efficiency_percentage)) : null,
+                    consistency_percentage: score.sleep_consistency_percentage ? Math.round(Number(score.sleep_consistency_percentage)) : null,
+                    respiratory_rate: score.respiratory_rate ? Number(score.respiratory_rate) : null,
+                  }, { onConflict: 'user_id,date' });
+                
+                if (!insertError) totalSaved.sleep++;
+              }
+            }
+          }
+        } catch (e: unknown) {
+          const errorMsg = e instanceof Error ? e.message : String(e);
+          console.error(`Error fetching sleep for chunk ${i + 1}:`, e);
+          errors.push(`Sleep chunk ${i + 1}: ${errorMsg}`);
+        }
+
+        // Fetch and save strain/cycle data for this chunk
+        try {
+          const cycleResult = await callTool('whoop_get_cycles', { 
+            limit: 25,
+            start_date: chunk.start,
+            end_date: chunk.end,
+          });
+          
+          const cycleData = parseToolContent(cycleResult);
+          
+          if (cycleData && Array.isArray(cycleData)) {
+            for (const item of cycleData) {
+              const cycle = item as Record<string, unknown>;
+              const score = cycle.score as Record<string, unknown> | undefined;
+              
+              let recordDate = chunk.start;
+              if (cycle.start) {
+                recordDate = (cycle.start as string).split('T')[0];
+              }
+              
+              if (score) {
+                const kjToKcal = (kj: unknown) => kj ? Math.round(Number(kj) * 0.239) : null;
+                
+                const { error: insertError } = await supabase
+                  .from('daily_strain')
+                  .upsert({
+                    user_id: user.id,
+                    date: recordDate,
+                    strain_score: score.strain ? Number(score.strain) : null,
+                    calories_burned: kjToKcal(score.kilojoule),
+                    avg_heart_rate: score.average_heart_rate ? Math.round(Number(score.average_heart_rate)) : null,
+                    max_heart_rate: score.max_heart_rate ? Math.round(Number(score.max_heart_rate)) : null,
+                  }, { onConflict: 'user_id,date' });
+                
+                if (!insertError) totalSaved.strain++;
+              }
+            }
+          }
+        } catch (e: unknown) {
+          const errorMsg = e instanceof Error ? e.message : String(e);
+          console.error(`Error fetching strain for chunk ${i + 1}:`, e);
+          errors.push(`Strain chunk ${i + 1}: ${errorMsg}`);
+        }
+
+        // Fetch and save workouts for this chunk
+        try {
+          const workoutsResult = await callTool('whoop_get_workouts', { 
+            limit: 25,
+            start_date: chunk.start,
+            end_date: chunk.end,
+          });
+          
+          const workoutsData = parseToolContent(workoutsResult);
+          
+          if (workoutsData && Array.isArray(workoutsData)) {
+            for (const workout of workoutsData) {
+              const w = workout as Record<string, unknown>;
+              const score = w.score as Record<string, unknown> | undefined;
+              
+              const startTime = w.start as string | undefined;
+              const workoutDate = startTime ? startTime.split('T')[0] : chunk.start;
+              
+              const sportId = w.sport_id as number | undefined;
+              const sportName = mapSportIdToName(sportId);
+              
+              let durationMinutes: number | null = null;
+              if (w.start && w.end) {
+                const startMs = new Date(w.start as string).getTime();
+                const endMs = new Date(w.end as string).getTime();
+                durationMinutes = Math.round((endMs - startMs) / 60000);
+              }
+              
+              const kjToKcal = (kj: unknown) => kj ? Math.round(Number(kj) * 0.239) : null;
+              
+              const { error: insertError } = await supabase
+                .from('workouts')
+                .upsert({
+                  id: w.id as string,
+                  user_id: user.id,
+                  date: workoutDate,
+                  workout_type: sportName,
+                  strain_score: score?.strain ? Number(score.strain) : null,
+                  calories: kjToKcal(score?.kilojoule),
+                  duration_minutes: durationMinutes,
+                  avg_heart_rate: score?.average_heart_rate ? Math.round(Number(score.average_heart_rate)) : null,
+                  max_heart_rate: score?.max_heart_rate ? Math.round(Number(score.max_heart_rate)) : null,
+                }, { 
+                  onConflict: 'id',
+                  ignoreDuplicates: false,
+                });
+              
+              if (!insertError) totalSaved.workouts++;
+            }
+          }
+        } catch (e: unknown) {
+          const errorMsg = e instanceof Error ? e.message : String(e);
+          console.error(`Error fetching workouts for chunk ${i + 1}:`, e);
+          errors.push(`Workouts chunk ${i + 1}: ${errorMsg}`);
+        }
+      }
+
+      // Update profile with body measurements
+      try {
+        console.log('Updating profile with body measurements...');
+        const bodyResult = await callTool('whoop_get_body_measurements', {});
+        const bodyData = parseToolContent(bodyResult) as Record<string, unknown> | null;
+        results.body = bodyData;
+        
+        if (bodyData) {
+          const { error: updateError } = await supabase
+            .from('profiles')
+            .update({
+              height_m: bodyData.height_meter ? Number(bodyData.height_meter) : null,
+              weight_kg: bodyData.weight_kilogram ? Number(bodyData.weight_kilogram) : null,
+              max_heart_rate: bodyData.max_heart_rate ? Math.round(Number(bodyData.max_heart_rate)) : null,
+            })
+            .eq('id', user.id);
+          
+          if (updateError) {
+            errors.push(`Profile update error: ${updateError.message}`);
+          }
+        }
+      } catch (e: unknown) {
+        const errorMsg = e instanceof Error ? e.message : String(e);
+        errors.push(`Profile: ${errorMsg}`);
+      }
+
+      console.log(`Full import completed. Saved: ${JSON.stringify(totalSaved)}`);
+
+      return new Response(JSON.stringify({ 
+        success: errors.length === 0,
+        message: errors.length === 0 
+          ? `Volledig geïmporteerd vanaf ${startDate}!` 
+          : 'Import voltooid met enkele fouten',
+        totalSaved,
+        chunks: chunks.length,
+        dateRange: { start: startDate, end: endDate },
+        errors: errors.length > 0 ? errors : undefined,
+        syncedAt: new Date().toISOString(),
+      }), {
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
     }
 
     // Bulk sync historical data
