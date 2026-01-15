@@ -1,6 +1,8 @@
-import { Search, Bell, LogOut, RefreshCw } from 'lucide-react';
+import { useState } from 'react';
+import { Search, Bell, LogOut, RefreshCw, Loader2 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useTodayRecovery } from '@/hooks/useFitnessData';
+import { useWhoopSync } from '@/hooks/useWhoopSync';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -12,6 +14,7 @@ interface HeaderProps {
 export function Header({ title }: HeaderProps) {
   const { signOut } = useAuth();
   const { data: recovery } = useTodayRecovery();
+  const { sync, isSyncing } = useWhoopSync();
 
   return (
     <header className="flex items-center justify-between mb-6">
@@ -50,9 +53,17 @@ export function Header({ title }: HeaderProps) {
           <LogOut className="w-4 h-4 text-muted-foreground" />
         </Button>
         
-        <Button className="bg-primary hover:bg-primary/90 text-primary-foreground text-sm px-5 h-9 rounded-xl">
-          <RefreshCw className="w-4 h-4 mr-2" />
-          Sync Now
+        <Button 
+          className="bg-primary hover:bg-primary/90 text-primary-foreground text-sm px-5 h-9 rounded-xl"
+          onClick={() => sync()}
+          disabled={isSyncing}
+        >
+          {isSyncing ? (
+            <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+          ) : (
+            <RefreshCw className="w-4 h-4 mr-2" />
+          )}
+          {isSyncing ? 'Syncing...' : 'Sync Now'}
         </Button>
       </div>
     </header>
