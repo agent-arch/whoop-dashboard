@@ -1,42 +1,60 @@
-import { Plus, Heart, Moon } from 'lucide-react';
+import { useState } from 'react';
+import { Plus, Heart, Moon, Database } from 'lucide-react';
+import { format } from 'date-fns';
+import { nl } from 'date-fns/locale';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
 import { Header } from '@/components/layout/Header';
 import { MetricCard } from '@/components/dashboard/MetricCard';
 import { HealthScoreChart } from '@/components/dashboard/HealthScoreChart';
 import { LastActivityCard } from '@/components/dashboard/LastActivityCard';
 import { ProgressCard } from '@/components/dashboard/ProgressCard';
+import { DatePicker } from '@/components/ui/date-picker';
+import { EmptyState } from '@/components/dashboard/EmptyState';
+import { Card, CardContent } from '@/components/ui/card';
 import { 
-  useTodayRecovery, 
-  useTodaySleep, 
-  useTodayStrain,
-  useRecentWorkouts 
+  useRecoveryForDate, 
+  useSleepForDate, 
+  useStrainForDate,
+  useWorkoutsForDate 
 } from '@/hooks/useFitnessData';
+import { useWhoopSync } from '@/hooks/useWhoopSync';
 
 export default function Index() {
-  const { data: recovery } = useTodayRecovery();
-  const { data: sleep } = useTodaySleep();
-  const { data: strain } = useTodayStrain();
-  const { data: workouts = [] } = useRecentWorkouts(4);
+  const [selectedDate, setSelectedDate] = useState<Date>(new Date());
+  const { data: recovery } = useRecoveryForDate(selectedDate);
+  const { data: sleep } = useSleepForDate(selectedDate);
+  const { data: strain } = useStrainForDate(selectedDate);
+  const { data: workouts = [] } = useWorkoutsForDate(selectedDate);
+  const { sync, isSyncing } = useWhoopSync();
 
-  // Default/mock values if no data
-  const recoveryScore = recovery?.recovery_score ?? 56;
-  const sleepHours = sleep?.total_hours ?? 7.5;
-  const sleepPerformance = sleep?.performance_percentage ?? 88;
-  const strainScore = strain?.strain_score ?? 5.5;
+  const hasAnyData = recovery || sleep || strain;
+
+  const recoveryScore = recovery?.recovery_score;
+  const sleepHours = sleep?.total_hours;
+  const sleepPerformance = sleep?.performance_percentage;
+  const strainScore = strain?.strain_score;
 
   return (
     <DashboardLayout>
-      <Header title="Overview" />
+      <div className="flex items-center justify-between mb-6">
+        <div className="flex items-center gap-4">
+          <h1 className="text-xl font-semibold text-foreground">Overzicht</h1>
+          <DatePicker 
+            date={selectedDate} 
+            onDateChange={(date) => date && setSelectedDate(date)} 
+          />
+        </div>
+      </div>
       
       {/* Hero Section */}
       <div className="flex gap-8 mb-8">
         {/* Left Column - Text */}
         <div className="max-w-[280px] flex flex-col justify-center">
           <h2 className="text-2xl font-bold text-foreground leading-tight mb-3">
-            Track your<br />health metrics
+            Bekijk je<br />gezondheidsdata
           </h2>
           <p className="text-sm text-muted-foreground leading-relaxed">
-            Monitor your recovery, sleep quality, and daily strain to optimize your performance and well-being.
+            Monitor je herstel, slaapkwaliteit en dagelijkse belasting om je prestaties en welzijn te optimaliseren.
           </p>
         </div>
 
@@ -51,15 +69,17 @@ export default function Index() {
           />
           <MetricCard
             number="01"
-            title="Recovery"
-            value={`${recoveryScore}%`}
+            title="Herstel"
+            value={recoveryScore !== undefined && recoveryScore !== null ? `${recoveryScore}%` : '-'}
             icon={<Heart className="w-5 h-5 text-white" />}
             variant="recovery"
           />
           <MetricCard
             number="02"
-            title="Sleep"
-            value={`${sleepHours}h • ${sleepPerformance}%`}
+            title="Slaap"
+            value={sleepHours !== undefined && sleepHours !== null 
+              ? `${sleepHours.toFixed(1)}u • ${sleepPerformance ?? 0}%` 
+              : '-'}
             icon={<Moon className="w-5 h-5 text-white" />}
             variant="sleep"
           />
@@ -67,15 +87,32 @@ export default function Index() {
         </div>
       </div>
 
+      {/* No Data State */}
+      {!hasAnyData && (
+        <Card className="rounded-2xl border-0 shadow-sm mb-6">
+          <CardContent className="p-0">
+            <EmptyState
+              icon={Database}
+              title="Geen data beschikbaar"
+              description={`Er is geen data voor ${format(selectedDate, 'd MMMM yyyy', { locale: nl })}. Sync je Whoop data of selecteer een andere datum.`}
+              actionLabel={isSyncing ? "Synchroniseren..." : "Sync Data"}
+              onAction={() => sync()}
+            />
+          </CardContent>
+        </Card>
+      )}
+
       {/* Bottom Grid */}
-      <div className="grid grid-cols-2 gap-6">
-        <HealthScoreChart 
-          recoveryScore={recoveryScore}
-          sleepScore={sleepPerformance}
-          strainScore={Math.round((strainScore / 21) * 100)}
-        />
-        <LastActivityCard workouts={workouts} />
-      </div>
+      {hasAnyData && (
+        <div className="grid grid-cols-2 gap-6">
+          <HealthScoreChart 
+            recoveryScore={recoveryScore ?? 0}
+            sleepScore={sleepPerformance ?? 0}
+            strainScore={strainScore ? Math.round((strainScore / 21) * 100) : 0}
+          />
+          <LastActivityCard workouts={workouts} />
+        </div>
+      )}
     </DashboardLayout>
   );
 }
