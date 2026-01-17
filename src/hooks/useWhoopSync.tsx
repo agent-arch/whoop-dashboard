@@ -15,20 +15,23 @@ interface SyncResult {
     strain: number;
     workouts: number;
   };
+  needsReconnect?: boolean;
 }
 
 interface TokenCheckResult {
   valid: boolean;
+  connected: boolean;
   expired?: boolean;
+  expiresAt?: string;
   message: string;
-  data?: Record<string, unknown>;
 }
 
 export function useWhoopSync() {
   const [isSyncing, setIsSyncing] = useState(false);
   const [isBulkSyncing, setIsBulkSyncing] = useState(false);
-  const [isFullImporting, setIsFullImporting] = useState(false);
   const [isCheckingToken, setIsCheckingToken] = useState(false);
+  const [isConnecting, setIsConnecting] = useState(false);
+  const [isDisconnecting, setIsDisconnecting] = useState(false);
   const queryClient = useQueryClient();
 
   const syncMutation = useMutation({
@@ -51,6 +54,11 @@ export function useWhoopSync() {
       return data as SyncResult;
     },
     onSuccess: (data) => {
+      if (data.needsReconnect) {
+        toast.error('Whoop niet verbonden - verbind opnieuw via Instellingen');
+        return;
+      }
+      
       if (data.success) {
         toast.success(data.message);
       } else {
@@ -95,6 +103,11 @@ export function useWhoopSync() {
       return data as SyncResult;
     },
     onSuccess: (data) => {
+      if (data.needsReconnect) {
+        toast.error('Whoop niet verbonden - verbind opnieuw via Instellingen');
+        return;
+      }
+      
       if (data.success) {
         const saved = data.totalSaved;
         if (saved) {
@@ -126,57 +139,6 @@ export function useWhoopSync() {
     },
   });
 
-  const fullImportMutation = useMutation({
-    mutationFn: async (startDate: string): Promise<SyncResult> => {
-      setIsFullImporting(true);
-      
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session) {
-        throw new Error('Not authenticated');
-      }
-
-      const { data, error } = await supabase.functions.invoke('sync-whoop', {
-        body: { action: 'full-import', start_date: startDate },
-      });
-
-      if (error) {
-        throw error;
-      }
-
-      return data as SyncResult;
-    },
-    onSuccess: (data) => {
-      if (data.success) {
-        const saved = data.totalSaved;
-        if (saved) {
-          toast.success(
-            `Volledig geïmporteerd: ${saved.recovery} recovery, ${saved.sleep} slaap, ${saved.strain} strain, ${saved.workouts} workouts`
-          );
-        } else {
-          toast.success(data.message);
-        }
-      } else {
-        toast.warning(data.message);
-        if (data.errors) {
-          console.warn('Full import errors:', data.errors);
-        }
-      }
-      
-      // Invalidate all fitness data queries to refetch
-      queryClient.invalidateQueries({ queryKey: ['recovery'] });
-      queryClient.invalidateQueries({ queryKey: ['sleep'] });
-      queryClient.invalidateQueries({ queryKey: ['strain'] });
-      queryClient.invalidateQueries({ queryKey: ['workouts'] });
-      queryClient.invalidateQueries({ queryKey: ['profile'] });
-    },
-    onError: (error: Error) => {
-      toast.error(`Volledige import mislukt: ${error.message}`);
-    },
-    onSettled: () => {
-      setIsFullImporting(false);
-    },
-  });
-
   const checkTokenMutation = useMutation({
     mutationFn: async (): Promise<TokenCheckResult> => {
       setIsCheckingToken(true);
@@ -201,22 +163,66 @@ export function useWhoopSync() {
     },
   });
 
-  const listToolsMutation = useMutation({
-    mutationFn: async () => {
+  const connectWhoopMutation = useMutation({
+    mutationFn: async (): Promise<void> => {
+      setIsConnecting(true);
+      
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) {
         throw new Error('Not authenticated');
       }
 
-      const { data, error } = await supabase.functions.invoke('sync-whoop', {
-        body: { action: 'list-tools' },
+      const { data, error } = await supabase.functions.invoke('whoop-auth', {
+        body: { redirect_url: `${window.location.origin}/settings` },
       });
 
       if (error) {
         throw error;
       }
 
-      return data;
+      if (data?.authUrl) {
+        // Redirect to Whoop OAuth
+        window.location.href = data.authUrl;
+      } else {
+        throw new Error('No auth URL received');
+      }
+    },
+    onError: (error: Error) => {
+      toast.error(`Verbinding mislukt: ${error.message}`);
+      setIsConnecting(false);
+    },
+  });
+
+  const disconnectWhoopMutation = useMutation({
+    mutationFn: async (): Promise<void> => {
+      setIsDisconnecting(true);
+      
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) {
+        throw new Error('Not authenticated');
+      }
+
+      const { data, error } = await supabase.functions.invoke('sync-whoop', {
+        body: { action: 'disconnect' },
+      });
+
+      if (error) {
+        throw error;
+      }
+
+      if (!data?.success) {
+        throw new Error('Disconnect failed');
+      }
+    },
+    onSuccess: () => {
+      // Refresh token status
+      checkTokenMutation.mutate();
+    },
+    onError: (error: Error) => {
+      toast.error(`Ontkoppelen mislukt: ${error.message}`);
+    },
+    onSettled: () => {
+      setIsDisconnecting(false);
     },
   });
 
@@ -231,18 +237,17 @@ export function useWhoopSync() {
     isBulkSyncing,
     bulkSyncResult: bulkSyncMutation.data,
     
-    // Full import from specific date
-    fullImport: fullImportMutation.mutate,
-    isFullImporting,
-    fullImportResult: fullImportMutation.data,
-    
     // Token check
     checkToken: checkTokenMutation.mutateAsync,
     isCheckingToken,
     tokenStatus: checkTokenMutation.data,
     
-    // Tools
-    listTools: listToolsMutation.mutate,
-    tools: listToolsMutation.data,
+    // Connect Whoop
+    connectWhoop: connectWhoopMutation.mutate,
+    isConnecting,
+    
+    // Disconnect Whoop
+    disconnectWhoop: disconnectWhoopMutation.mutateAsync,
+    isDisconnecting,
   };
 }

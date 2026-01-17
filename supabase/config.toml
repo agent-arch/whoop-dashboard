@@ -2,3 +2,9 @@ project_id = "xhlrfjanqlrtatrrjhwb"
 
 [functions.sync-whoop]
 verify_jwt = false
+
+[functions.whoop-auth]
+verify_jwt = false
+
+[functions.whoop-auth-callback]
+verify_jwt = false

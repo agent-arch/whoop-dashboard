@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
-import { User, Scale, Ruler, Heart, Link2, Check, AlertCircle, RefreshCw, Loader2, Download, CheckCircle2, XCircle } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { User, Scale, Ruler, Heart, Link2, Check, AlertCircle, RefreshCw, Loader2, Download, CheckCircle2, XCircle, LogOut } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 import { nl } from 'date-fns/locale';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
@@ -14,6 +15,7 @@ import { useWhoopSync } from '@/hooks/useWhoopSync';
 import { toast } from 'sonner';
 
 export default function Settings() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const { data: profile, isLoading } = useProfile();
   const updateProfile = useUpdateProfile();
   const { 
@@ -26,6 +28,10 @@ export default function Settings() {
     checkToken,
     isCheckingToken,
     tokenStatus,
+    connectWhoop,
+    isConnecting,
+    disconnectWhoop,
+    isDisconnecting,
   } = useWhoopSync();
 
   const [formData, setFormData] = useState({
@@ -37,6 +43,28 @@ export default function Settings() {
 
   const [importDays, setImportDays] = useState('30');
   const [hasCheckedToken, setHasCheckedToken] = useState(false);
+
+  // Handle OAuth callback params
+  useEffect(() => {
+    const whoopConnected = searchParams.get('whoop_connected');
+    const whoopError = searchParams.get('whoop_error');
+
+    if (whoopConnected === 'true') {
+      toast.success('Whoop succesvol verbonden!');
+      // Refresh token status
+      checkToken().then(() => setHasCheckedToken(true));
+      // Clean up URL
+      searchParams.delete('whoop_connected');
+      setSearchParams(searchParams, { replace: true });
+    }
+
+    if (whoopError) {
+      toast.error(`Whoop verbinding mislukt: ${whoopError}`);
+      // Clean up URL
+      searchParams.delete('whoop_error');
+      setSearchParams(searchParams, { replace: true });
+    }
+  }, [searchParams, setSearchParams, checkToken]);
 
   useEffect(() => {
     if (profile) {
@@ -77,6 +105,21 @@ export default function Settings() {
     bulkSync(parseInt(importDays));
   };
 
+  const handleConnectWhoop = () => {
+    connectWhoop();
+  };
+
+  const handleDisconnectWhoop = async () => {
+    try {
+      await disconnectWhoop();
+      toast.success('Whoop ontkoppeld');
+      // Refresh token status
+      checkToken();
+    } catch {
+      toast.error('Ontkoppelen mislukt');
+    }
+  };
+
   if (isLoading) {
     return (
       <DashboardLayout>
@@ -90,8 +133,8 @@ export default function Settings() {
     );
   }
 
+  const isConnected = tokenStatus?.connected;
   const isTokenValid = tokenStatus?.valid;
-  const isTokenExpired = tokenStatus?.expired;
 
   return (
     <DashboardLayout>
@@ -223,156 +266,170 @@ export default function Settings() {
                     <Loader2 className="w-3 h-3 animate-spin" />
                     Controleren...
                   </Badge>
-                ) : isTokenValid ? (
-                  <Badge className="bg-fitness-recovery/20 text-fitness-recovery flex items-center gap-1">
-                    <CheckCircle2 className="w-3 h-3" />
-                    Actief
-                  </Badge>
-                ) : isTokenExpired ? (
-                  <Badge variant="destructive" className="flex items-center gap-1">
-                    <XCircle className="w-3 h-3" />
-                    Token Verlopen
-                  </Badge>
-                ) : lastSyncResult?.errors?.length ? (
-                  <Badge variant="destructive" className="flex items-center gap-1">
-                    <AlertCircle className="w-3 h-3" />
-                    Fout
-                  </Badge>
+                ) : isConnected ? (
+                  isTokenValid ? (
+                    <Badge className="bg-fitness-recovery/20 text-fitness-recovery flex items-center gap-1">
+                      <CheckCircle2 className="w-3 h-3" />
+                      Verbonden
+                    </Badge>
+                  ) : (
+                    <Badge variant="destructive" className="flex items-center gap-1">
+                      <XCircle className="w-3 h-3" />
+                      Token Verlopen
+                    </Badge>
+                  )
                 ) : (
-                  <Badge className="bg-fitness-recovery/20 text-fitness-recovery flex items-center gap-1">
-                    <Check className="w-3 h-3" />
-                    Verbonden
+                  <Badge variant="outline" className="flex items-center gap-1">
+                    Niet verbonden
                   </Badge>
                 )}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => sync()}
-                  disabled={isSyncing || !isTokenValid}
-                  className="rounded-xl"
-                >
-                  {isSyncing ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <RefreshCw className="w-4 h-4" />
-                  )}
-                </Button>
+                
+                {isConnected ? (
+                  <>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => sync()}
+                      disabled={isSyncing || !isTokenValid}
+                      className="rounded-xl"
+                    >
+                      {isSyncing ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <RefreshCw className="w-4 h-4" />
+                      )}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={handleDisconnectWhoop}
+                      disabled={isDisconnecting}
+                      className="rounded-xl text-destructive hover:text-destructive"
+                    >
+                      {isDisconnecting ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <LogOut className="w-4 h-4" />
+                      )}
+                    </Button>
+                  </>
+                ) : (
+                  <Button
+                    size="sm"
+                    onClick={handleConnectWhoop}
+                    disabled={isConnecting}
+                    className="rounded-xl"
+                  >
+                    {isConnecting ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin mr-2" />
+                        Verbinden...
+                      </>
+                    ) : (
+                      'Verbind Whoop'
+                    )}
+                  </Button>
+                )}
               </div>
             </div>
 
-            {/* Token Status Warning */}
-            {isTokenExpired && (
-              <div className="flex items-start gap-2 p-3 bg-destructive/10 rounded-xl text-sm">
-                <AlertCircle className="w-4 h-4 text-destructive mt-0.5" />
-                <div>
-                  <p className="font-medium text-destructive">Token Verlopen</p>
-                  <p className="text-muted-foreground">
-                    Je Whoop token is verlopen. Ga naar{' '}
-                    <a 
-                      href="https://whoop-mcp-vercel.vercel.app" 
-                      target="_blank" 
-                      rel="noopener noreferrer"
-                      className="underline text-primary"
-                    >
-                      whoop-mcp-vercel.vercel.app
-                    </a>
-                    {' '}om een nieuwe token te krijgen.
-                  </p>
+            {/* Bulk Import Section - only show when connected */}
+            {isConnected && (
+              <div className="p-4 bg-muted/50 rounded-xl space-y-4">
+                <div className="flex items-center gap-2">
+                  <Download className="w-4 h-4 text-muted-foreground" />
+                  <span className="font-medium text-foreground">Historische Data Importeren</span>
                 </div>
+                <p className="text-sm text-muted-foreground">
+                  Importeer alle Whoop data van de afgelopen dagen. Dit haalt recovery, slaap, strain en workouts op.
+                </p>
+                <div className="flex items-center gap-3">
+                  <Select value={importDays} onValueChange={setImportDays}>
+                    <SelectTrigger className="w-32 rounded-xl">
+                      <SelectValue placeholder="Dagen" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="7">7 dagen</SelectItem>
+                      <SelectItem value="14">14 dagen</SelectItem>
+                      <SelectItem value="30">30 dagen</SelectItem>
+                      <SelectItem value="60">60 dagen</SelectItem>
+                      <SelectItem value="90">90 dagen</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <Button
+                    onClick={handleBulkImport}
+                    disabled={isBulkSyncing || !isTokenValid}
+                    className="rounded-xl flex items-center gap-2"
+                  >
+                    {isBulkSyncing ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        Importeren...
+                      </>
+                    ) : (
+                      <>
+                        <Download className="w-4 h-4" />
+                        Importeer Data
+                      </>
+                    )}
+                  </Button>
+                </div>
+
+                {/* Bulk Sync Result */}
+                {bulkSyncResult && (
+                  <div className={`flex items-start gap-2 p-3 rounded-lg text-sm ${
+                    bulkSyncResult.success ? 'bg-fitness-recovery/10' : 'bg-destructive/10'
+                  }`}>
+                    {bulkSyncResult.success ? (
+                      <CheckCircle2 className="w-4 h-4 text-fitness-recovery mt-0.5" />
+                    ) : (
+                      <AlertCircle className="w-4 h-4 text-destructive mt-0.5" />
+                    )}
+                    <div>
+                      <p className={`font-medium ${bulkSyncResult.success ? 'text-fitness-recovery' : 'text-destructive'}`}>
+                        {bulkSyncResult.success ? 'Import Succesvol' : 'Import Deels Mislukt'}
+                      </p>
+                      {bulkSyncResult.totalSaved && (
+                        <p className="text-muted-foreground">
+                          {bulkSyncResult.totalSaved.recovery} recovery, {bulkSyncResult.totalSaved.sleep} slaap, {bulkSyncResult.totalSaved.strain} strain, {bulkSyncResult.totalSaved.workouts} workouts
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+            
+            {/* Sync Status - only show when connected */}
+            {isConnected && (
+              <div className="p-4 bg-muted/50 rounded-xl space-y-2">
+                <div className="flex items-center justify-between text-sm">
+                  <span className="text-muted-foreground">Laatste synchronisatie:</span>
+                  <span className="text-foreground font-medium">
+                    {lastSyncResult?.syncedAt 
+                      ? formatDistanceToNow(new Date(lastSyncResult.syncedAt), { addSuffix: true, locale: nl })
+                      : bulkSyncResult?.syncedAt
+                        ? formatDistanceToNow(new Date(bulkSyncResult.syncedAt), { addSuffix: true, locale: nl })
+                        : 'Nog niet gesynchroniseerd'}
+                  </span>
+                </div>
+                {lastSyncResult?.errors?.length ? (
+                  <div className="flex items-start gap-2 p-3 bg-destructive/10 rounded-lg text-sm">
+                    <AlertCircle className="w-4 h-4 text-destructive mt-0.5" />
+                    <div>
+                      <p className="font-medium text-destructive">Synchronisatie fout</p>
+                      <p className="text-muted-foreground">{lastSyncResult.errors.join(', ')}</p>
+                    </div>
+                  </div>
+                ) : null}
               </div>
             )}
 
-            {/* Bulk Import Section */}
-            <div className="p-4 bg-muted/50 rounded-xl space-y-4">
-              <div className="flex items-center gap-2">
-                <Download className="w-4 h-4 text-muted-foreground" />
-                <span className="font-medium text-foreground">Historische Data Importeren</span>
-              </div>
+            {!isConnected && (
               <p className="text-sm text-muted-foreground">
-                Importeer alle Whoop data van de afgelopen dagen. Dit haalt recovery, slaap, strain en workouts op en update je profiel.
+                Verbind je Whoop account om je recovery, slaap en strain data automatisch te synchroniseren.
               </p>
-              <div className="flex items-center gap-3">
-                <Select value={importDays} onValueChange={setImportDays}>
-                  <SelectTrigger className="w-32 rounded-xl">
-                    <SelectValue placeholder="Dagen" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="7">7 dagen</SelectItem>
-                    <SelectItem value="14">14 dagen</SelectItem>
-                    <SelectItem value="30">30 dagen</SelectItem>
-                    <SelectItem value="60">60 dagen</SelectItem>
-                    <SelectItem value="90">90 dagen</SelectItem>
-                  </SelectContent>
-                </Select>
-                <Button
-                  onClick={handleBulkImport}
-                  disabled={isBulkSyncing || !isTokenValid}
-                  className="rounded-xl flex items-center gap-2"
-                >
-                  {isBulkSyncing ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      Importeren...
-                    </>
-                  ) : (
-                    <>
-                      <Download className="w-4 h-4" />
-                      Importeer Data
-                    </>
-                  )}
-                </Button>
-              </div>
-
-              {/* Bulk Sync Result */}
-              {bulkSyncResult && (
-                <div className={`flex items-start gap-2 p-3 rounded-lg text-sm ${
-                  bulkSyncResult.success ? 'bg-fitness-recovery/10' : 'bg-destructive/10'
-                }`}>
-                  {bulkSyncResult.success ? (
-                    <CheckCircle2 className="w-4 h-4 text-fitness-recovery mt-0.5" />
-                  ) : (
-                    <AlertCircle className="w-4 h-4 text-destructive mt-0.5" />
-                  )}
-                  <div>
-                    <p className={`font-medium ${bulkSyncResult.success ? 'text-fitness-recovery' : 'text-destructive'}`}>
-                      {bulkSyncResult.success ? 'Import Succesvol' : 'Import Deels Mislukt'}
-                    </p>
-                    {bulkSyncResult.totalSaved && (
-                      <p className="text-muted-foreground">
-                        {bulkSyncResult.totalSaved.recovery} recovery, {bulkSyncResult.totalSaved.sleep} slaap, {bulkSyncResult.totalSaved.strain} strain, {bulkSyncResult.totalSaved.workouts} workouts
-                      </p>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-            
-            {/* Sync Status */}
-            <div className="p-4 bg-muted/50 rounded-xl space-y-2">
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-muted-foreground">Laatste synchronisatie:</span>
-                <span className="text-foreground font-medium">
-                  {lastSyncResult?.syncedAt 
-                    ? formatDistanceToNow(new Date(lastSyncResult.syncedAt), { addSuffix: true, locale: nl })
-                    : bulkSyncResult?.syncedAt
-                      ? formatDistanceToNow(new Date(bulkSyncResult.syncedAt), { addSuffix: true, locale: nl })
-                      : 'Nog niet gesynchroniseerd'}
-                </span>
-              </div>
-              {lastSyncResult?.errors?.length ? (
-                <div className="flex items-start gap-2 p-3 bg-destructive/10 rounded-lg text-sm">
-                  <AlertCircle className="w-4 h-4 text-destructive mt-0.5" />
-                  <div>
-                    <p className="font-medium text-destructive">Synchronisatie fout</p>
-                    <p className="text-muted-foreground">{lastSyncResult.errors.join(', ')}</p>
-                  </div>
-                </div>
-              ) : null}
-            </div>
-
-            <p className="text-xs text-muted-foreground">
-              Problemen met synchroniseren? Controleer of je Whoop token nog geldig is.
-            </p>
+            )}
           </CardContent>
         </Card>
 
