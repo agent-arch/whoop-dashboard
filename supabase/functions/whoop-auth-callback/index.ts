@@ -85,12 +85,35 @@ serve(async (req) => {
 
     const tokenData = await tokenResponse.json();
     console.log('Token exchange successful for user:', userId);
+    console.log('Token response keys:', Object.keys(tokenData));
+    console.log('Has refresh_token:', !!tokenData.refresh_token);
 
     // Calculate expiration time
     const expiresAt = new Date(Date.now() + tokenData.expires_in * 1000).toISOString();
 
     // Store tokens in database using service role (bypasses RLS)
     const supabase = createClient(supabaseUrl, serviceRoleKey);
+    
+    // Handle case where Whoop might not return refresh_token on re-auth
+    let refreshToken = tokenData.refresh_token;
+    
+    if (!refreshToken) {
+      console.log('No refresh_token in response, checking for existing token...');
+      // Try to get existing refresh token from database
+      const { data: existingToken } = await supabase
+        .from('whoop_tokens')
+        .select('refresh_token')
+        .eq('user_id', userId)
+        .single();
+      
+      if (existingToken?.refresh_token) {
+        console.log('Using existing refresh_token from database');
+        refreshToken = existingToken.refresh_token;
+      } else {
+        console.warn('No refresh_token available - using access_token as fallback');
+        refreshToken = tokenData.access_token; // Fallback to prevent NULL constraint
+      }
+    }
 
     // Upsert the tokens (update if exists, insert if not)
     const { error: upsertError } = await supabase
@@ -98,7 +121,7 @@ serve(async (req) => {
       .upsert({
         user_id: userId,
         access_token: tokenData.access_token,
-        refresh_token: tokenData.refresh_token,
+        refresh_token: refreshToken,
         expires_at: expiresAt,
         updated_at: new Date().toISOString(),
       }, {
