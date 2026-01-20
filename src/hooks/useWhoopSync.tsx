@@ -139,6 +139,67 @@ export function useWhoopSync() {
     },
   });
 
+  const [isFullImporting, setIsFullImporting] = useState(false);
+
+  const fullImportMutation = useMutation({
+    mutationFn: async (): Promise<SyncResult> => {
+      setIsFullImporting(true);
+      
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) {
+        throw new Error('Not authenticated');
+      }
+
+      const { data, error } = await supabase.functions.invoke('sync-whoop', {
+        body: { 
+          action: 'full-import', 
+          start_date: '2026-01-01' 
+        },
+      });
+
+      if (error) {
+        throw error;
+      }
+
+      return data as SyncResult;
+    },
+    onSuccess: (data) => {
+      if (data.needsReconnect) {
+        toast.error('Whoop niet verbonden - verbind opnieuw via Instellingen');
+        return;
+      }
+      
+      if (data.success) {
+        const saved = data.totalSaved;
+        if (saved) {
+          toast.success(
+            `2026 data geïmporteerd: ${saved.recovery} recovery, ${saved.sleep} slaap, ${saved.strain} strain, ${saved.workouts} workouts`
+          );
+        } else {
+          toast.success(data.message);
+        }
+      } else {
+        toast.warning(data.message);
+        if (data.errors) {
+          console.warn('Full import errors:', data.errors);
+        }
+      }
+      
+      // Invalidate all fitness data queries to refetch
+      queryClient.invalidateQueries({ queryKey: ['recovery'] });
+      queryClient.invalidateQueries({ queryKey: ['sleep'] });
+      queryClient.invalidateQueries({ queryKey: ['strain'] });
+      queryClient.invalidateQueries({ queryKey: ['workouts'] });
+      queryClient.invalidateQueries({ queryKey: ['profile'] });
+    },
+    onError: (error: Error) => {
+      toast.error(`Import 2026 mislukt: ${error.message}`);
+    },
+    onSettled: () => {
+      setIsFullImporting(false);
+    },
+  });
+
   const checkTokenMutation = useMutation({
     mutationFn: async (): Promise<TokenCheckResult> => {
       setIsCheckingToken(true);
@@ -236,6 +297,11 @@ export function useWhoopSync() {
     bulkSync: bulkSyncMutation.mutate,
     isBulkSyncing,
     bulkSyncResult: bulkSyncMutation.data,
+    
+    // Full import 2026
+    fullImport: fullImportMutation.mutate,
+    isFullImporting,
+    fullImportResult: fullImportMutation.data,
     
     // Token check
     checkToken: checkTokenMutation.mutateAsync,

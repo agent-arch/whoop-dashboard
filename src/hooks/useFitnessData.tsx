@@ -186,6 +186,28 @@ export function useRecoveryHistory(days: number = 7) {
   });
 }
 
+// All recovery data (for checking if any data exists)
+export function useAllRecoveryData() {
+  const { user } = useAuth();
+
+  return useQuery({
+    queryKey: ['recovery', 'all', user?.id],
+    queryFn: async () => {
+      if (!user) return [];
+      
+      const { data, error } = await supabase
+        .from('daily_recovery')
+        .select('id, date')
+        .eq('user_id', user.id)
+        .limit(1);
+      
+      if (error) throw error;
+      return data as { id: string; date: string }[];
+    },
+    enabled: !!user,
+  });
+}
+
 export function useSleepHistory(days: number = 7) {
   const { user } = useAuth();
   const startDate = format(subDays(new Date(), days), 'yyyy-MM-dd');

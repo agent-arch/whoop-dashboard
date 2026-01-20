@@ -359,6 +359,7 @@ export default function Settings() {
                   <Button
                     onClick={handleBulkImport}
                     disabled={isBulkSyncing || !isTokenValid}
+                    variant="outline"
                     className="rounded-xl flex items-center gap-2"
                   >
                     {isBulkSyncing ? (
@@ -369,7 +370,7 @@ export default function Settings() {
                     ) : (
                       <>
                         <Download className="w-4 h-4" />
-                        Importeer Data
+                        Importeer
                       </>
                     )}
                   </Button>
