@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Plus, Heart, Moon, Database } from 'lucide-react';
 import { format } from 'date-fns';
 import { nl } from 'date-fns/locale';
@@ -11,24 +12,47 @@ import { WeeklySummary } from '@/components/dashboard/WeeklySummary';
 import { CorrelationWidget } from '@/components/dashboard/CorrelationWidget';
 import { DatePicker } from '@/components/ui/date-picker';
 import { EmptyState } from '@/components/dashboard/EmptyState';
+import { ActionBanner } from '@/components/dashboard/ActionBanner';
 import { Card, CardContent } from '@/components/ui/card';
 import { 
   useRecoveryForDate, 
   useSleepForDate, 
   useStrainForDate,
-  useWorkoutsForDate 
+  useWorkoutsForDate,
+  useAllRecoveryData 
 } from '@/hooks/useFitnessData';
 import { useWhoopSync } from '@/hooks/useWhoopSync';
+import { useProfile } from '@/hooks/useProfile';
 
 export default function Index() {
+  const navigate = useNavigate();
   const [selectedDate, setSelectedDate] = useState<Date>(new Date());
   const { data: recovery } = useRecoveryForDate(selectedDate);
   const { data: sleep } = useSleepForDate(selectedDate);
   const { data: strain } = useStrainForDate(selectedDate);
   const { data: workouts = [] } = useWorkoutsForDate(selectedDate);
-  const { sync, isSyncing } = useWhoopSync();
+  const { data: allRecovery = [] } = useAllRecoveryData();
+  const { data: profile } = useProfile();
+  const { 
+    sync, 
+    isSyncing, 
+    fullImport, 
+    isFullImporting, 
+    checkToken, 
+    tokenStatus,
+    connectWhoop,
+    isConnecting 
+  } = useWhoopSync();
+
+  // Check token on mount
+  useEffect(() => {
+    checkToken().catch(() => {});
+  }, [checkToken]);
 
   const hasAnyData = recovery || sleep || strain;
+  const hasAnyHistoricalData = allRecovery.length > 0;
+  const whoopConnected = tokenStatus?.connected ?? false;
+  const lastSync = profile?.updated_at ? new Date(profile.updated_at) : null;
 
   const recoveryScore = recovery?.recovery_score;
   const sleepHours = sleep?.total_hours;
@@ -47,6 +71,19 @@ export default function Index() {
         </div>
       </div>
       
+      {/* Action Banner */}
+      <ActionBanner
+        whoopConnected={whoopConnected}
+        hasData={hasAnyHistoricalData}
+        lastSync={lastSync}
+        onConnect={() => navigate('/settings')}
+        onSync={() => sync()}
+        onImport={() => fullImport()}
+        isSyncing={isSyncing}
+        isImporting={isFullImporting}
+        isConnecting={isConnecting}
+      />
+
       {/* Hero Section */}
       <div className="flex gap-8 mb-8">
         {/* Left Column - Text */}
